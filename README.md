@@ -16,6 +16,8 @@ Cada checkpoint tiene su propia carpeta con el proyecto completo tal como quedó
 
 Dentro de cada carpeta hay un `docs/` con las decisiones de diseño y el debate del equipo.
 
+> [entrega-final/](entrega-final/) es la misma entrega final reordenada en una sola carpeta (`elixir/`, `kubernetes/`, `raft/` con el laboratorio, y `monitoring/` con Prometheus y Grafana), pensada para levantar los tres a la vez, cada uno en sus puertos. Las carpetas `checkpoint-*` de abajo quedan como estaban. Cómo levantarla: [entrega-final/README.md](entrega-final/README.md).
+
 La entrega final suma tres carpetas sobre el checkpoint 2, cada una con su README:
 
 | Carpeta | Qué es |
