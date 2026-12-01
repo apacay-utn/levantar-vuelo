@@ -34,7 +34,9 @@ foreach ($name in 'prometheus', 'grafana', 'alertmanager') {
 Write-Output '--- 4. que los puertos del host esten libres ---'
 # Si el monitoreo ya esta levantado, los puertos los ocupa este mismo stack
 # (wslrelay / com.docker.backend). Eso no es un problema: se avisa y se sigue.
-$mine = @(docker ps --filter 'label=com.docker.compose.project=raft' --format '{{.Names}}')
+# El proyecto se llama como esta carpeta (regla de compose): se le pregunta a
+# compose, no se fija a mano, para que siga andando si la renombran.
+$mine = @(docker ps --filter "label=com.docker.compose.project=$($cfg.name)" --format '{{.Names}}')
 foreach ($port in 9090, 3000, 9093) {
   $busy = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
   if (-not $busy) { "  {0}  libre" -f $port; continue }

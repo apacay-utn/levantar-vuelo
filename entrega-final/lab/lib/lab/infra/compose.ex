@@ -222,7 +222,32 @@ defmodule Lab.Infra.Compose do
 
   defp docker(args, opts \\ []), do: Shell.run("docker", args, opts) |> Infra.shell_result()
 
-  defp project, do: Application.get_env(:lab, :compose_project, "raft")
+  @doc """
+  El nombre del proyecto de Docker Compose. Lo fija `COMPOSE_PROJECT`; si no, es
+  el nombre de la carpeta del compose, normalizado como lo hace Docker Compose
+  (minúsculas; lo que no es letra, número, `-` o `_` se va). Así el lab sigue
+  encontrando los contenedores aunque la carpeta se renombre.
+  """
+  def project_name do
+    case Application.get_env(:lab, :compose_project) do
+      nil -> default_project()
+      "" -> default_project()
+      name -> name
+    end
+  end
+
+  # El nombre de la carpeta del compose, que es de donde `docker compose` saca
+  # el del proyecto. `compose_dir` puede ser relativa (".."), así que se
+  # resuelve contra el directorio del lab antes de sacar el nombre.
+  defp default_project do
+    compose_dir() |> Path.expand(File.cwd!()) |> Path.basename() |> normalize_project()
+  end
+
+  defp normalize_project(name) do
+    name |> String.downcase() |> String.replace(~r/[^a-z0-9_-]/, "")
+  end
+
+  defp project, do: project_name()
   defp compose_dir, do: Application.get_env(:lab, :compose_dir, "..")
   defp cookie, do: Application.get_env(:lab, :compose_cookie, "levantar_vuelo_dev")
 end

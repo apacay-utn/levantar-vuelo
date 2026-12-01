@@ -10,6 +10,10 @@ defmodule Lab.InfraTest do
     :ok
   end
 
+  # Vuelve el env a como estaba: nil es "no estaba".
+  defp restore_env(key, nil), do: Application.delete_env(:lab, key)
+  defp restore_env(key, value), do: Application.put_env(:lab, key, value)
+
   describe "kind" do
     @nodes %{
       "items" => [
@@ -338,8 +342,38 @@ defmodule Lab.InfraTest do
     end
 
     test "el desastre borra los contenedores principales (no solo los apaga)" do
+      Application.put_env(:lab, :compose_project, "raft")
       {:ok, _} = Compose.destroy_main()
       assert [{"docker", ["compose", "-p", "raft", "rm", "-s", "-f", "app"]}] = FakeShell.calls()
+    end
+
+    # El proyecto de compose se llama como su carpeta (regla de Docker Compose).
+    # Si la carpeta se renombra, el lab tiene que seguirla encontrando: con un
+    # nombre fijo, `docker ps --filter project=...` devuelve vacío y el lab se
+    # queda sin pods sin error alguno.
+    test "el proyecto de compose se llama como la carpeta del compose, salvo que se fije" do
+      saved_project = Application.get_env(:lab, :compose_project)
+      saved_dir = Application.get_env(:lab, :compose_dir)
+      on_exit(fn -> restore_env(:compose_project, saved_project) end)
+      on_exit(fn -> restore_env(:compose_dir, saved_dir) end)
+
+      # Sin COMPOSE_PROJECT: sale del nombre de la carpeta (relativa al lab)
+      Application.delete_env(:lab, :compose_project)
+      Application.put_env(:lab, :compose_dir, "..")
+      assert Compose.project_name() == Path.basename(File.cwd!() |> Path.dirname()) |> String.downcase()
+
+      # Una variable de entorno vacía también deriva
+      Application.put_env(:lab, :compose_project, "")
+      assert Compose.project_name() == Path.basename(File.cwd!() |> Path.dirname()) |> String.downcase()
+
+      # Con mayúsculas o caracteres raros: Docker Compose lo pasa a minúsculas
+      Application.put_env(:lab, :compose_project, nil)
+      Application.put_env(:lab, :compose_dir, "/x/Mi-Carpeta")
+      assert Compose.project_name() == "mi-carpeta"
+
+      # Fijado por config: gana
+      Application.put_env(:lab, :compose_project, "otro")
+      assert Compose.project_name() == "otro"
     end
   end
 
