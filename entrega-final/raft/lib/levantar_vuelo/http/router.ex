@@ -3,7 +3,7 @@ defmodule LevantarVuelo.Router do
 
   require Logger
 
-  alias LevantarVuelo.{Alert, AlertIndex, Flights, Health, Notifier, Params, SSE}
+  alias LevantarVuelo.{Alert, AlertIndex, Flights, Health, Metrics, Notifier, Params, SSE}
 
   plug Plug.Parsers,
     parsers: [:json],
@@ -13,10 +13,21 @@ defmodule LevantarVuelo.Router do
   plug LevantarVuelo.Lab.RequestEvents
 
   plug :match
+  # Después de :match (la ruta ya se sabe) y antes de :dispatch (la respuesta
+  # todavía no se armó): cuenta cada pedido en las métricas al enviarlo.
+  plug :count_request
   plug :dispatch
 
   # --- Laboratorio: estado del cluster, eventos en vivo, relojes (ver Lab.Router) ---
   forward "/debug", to: LevantarVuelo.Lab.Router
+
+  # GET /metrics — texto de exposición de Prometheus con las métricas de este
+  # nodo. Cada nodo exporta las suyas (no pasar por nginx para scrapear).
+  get "/metrics" do
+    conn
+    |> put_resp_content_type("text/plain")
+    |> send_resp(200, Metrics.render())
+  end
 
   # --- Vuelos ---
 
@@ -174,6 +185,47 @@ defmodule LevantarVuelo.Router do
   # ---------------------------------------------------------------------------
   # Helpers
   # ---------------------------------------------------------------------------
+
+  # Cuenta cada pedido en las métricas (ver LevantarVuelo.Metrics): método,
+  # ruta normalizada y estado, más la latencia. Se registra con
+  # register_before_send para conocer el estado final de la respuesta.
+  #
+  # La ruta normalizada sale de conn.private.plug_route, que Plug.Router setea
+  # en :match como {"/flights/:id", fun}: los ids quedan como placeholder y la
+  # cardinalidad de la serie no crece con los datos. Un pedido que no matcheó
+  # ninguna ruta (404) cae en "other".
+  #
+  # Ni /metrics ni /debug se cuentan: el primero es el scrape de Prometheus, y
+  # el segundo es el laboratorio, que hace polling de su estado varias veces
+  # por segundo. Contarlos inflaría el contador de pedidos con tráfico que no
+  # es de usuarios.
+  defp count_request(conn, _opts) do
+    route = normalized_route(conn)
+
+    if route in ["/metrics", "/debug"] do
+      conn
+    else
+      start = System.monotonic_time()
+
+      register_before_send(conn, fn conn ->
+        Metrics.inc(:http_requests, method: conn.method, route: route, status: conn.status)
+        # La latencia en segundos: monotonic_time es en nanosegundos nativos
+        elapsed_s = System.convert_time_unit(System.monotonic_time() - start, :native, :nanosecond) / 1_000_000_000
+        Metrics.observe(:http_request_duration, elapsed_s, route: route)
+        conn
+      end)
+    end
+  end
+
+  defp normalized_route(conn) do
+    case conn.private[:plug_route] do
+      # `match _` (el 404 de abajo): Plug lo nombra "/*_path". Para las métricas
+      # es "other": todas las rutas desconocidas en una sola serie.
+      {"/*_path", _fun} -> "other"
+      {route, _fun} -> route
+      nil -> "other"
+    end
+  end
 
   # Flights.create/1 arranca el grupo Raft del vuelo en 3 nodos y le manda el
   # alta. 201 recién cuando el alta se confirmó en la mayoría (CP: no

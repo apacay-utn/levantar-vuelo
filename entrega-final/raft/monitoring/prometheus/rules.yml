@@ -7,20 +7,23 @@
 groups:
   - name: levantar-picos
     rules:
-      # La señal mas directa de saturacion: un FlightServer empezo a rechazar
-      # pedidos con 503 porque su mailbox supero el limite (load shedding).
+      # La señal mas directa de saturacion: un nodo empezo a rechazar pedidos
+      # con 503 porque supero su capacidad simulada (load shedding, ver
+      # LevantarVuelo.Capacidad). Se rechaza ANTES de llegar a Raft: seguro no
+      # se aplico.
       - alert: VueloSaturado
-        expr: sum(rate(levantar_flight_operations_total{result="overloaded"}[30s])) > 0
+        expr: sum(rate(levantar_flight_operations_total{result="saturated"}[30s])) > 0
         for: 5s
         labels:
           severity: warning
           servicio: levantar
         annotations:
-          summary: "Un vuelo esta rechazando pedidos (mailbox saturado)"
+          summary: "Un nodo esta rechazando pedidos (capacidad saturada)"
           description: >
-            Algún FlightServer supero el limite de pedidos en cola y empezo a
-            responder 503 {{ $labels.result }}. Pedidos rechazados por segundo:
-            {{ printf "%.2f" $value }}.
+            Algún nodo supero su capacidad simulada de pedidos por segundo y
+            empezo a responder 503 {{ $labels.result }}. Pedidos rechazados por
+            segundo: {{ printf "%.2f" $value }}. La capacidad la fija
+            CAPACITY_PER_S (0 = sin limite) o el laboratorio (falla capacity).
 
       # Pedidos por segundo en todo el cluster. El umbral es alto a proposito:
       # es la alerta de "pico", no la de actividad normal.
@@ -37,7 +40,8 @@ groups:
             segundo (promedio de 30 s). Umbral: 500.
 
       # Cola acumulada en algun vuelo, antes de llegar al rechazo. Es el aviso
-      # temprano: si esto sube, el VueloSaturado viene despues.
+      # temprano: si esto sube, el VueloSaturado viene despues. En Raft es la
+      # cola del servidor del grupo de ese vuelo.
       - alert: ColaAcumulada
         expr: max(levantar_flight_mailbox_len) > 100
         for: 10s
@@ -48,7 +52,7 @@ groups:
           summary: "Un vuelo acumula mas de 100 pedidos en cola"
           description: >
             El vuelo con mas cola tiene {{ printf "%.0f" $value }} pedidos
-            esperando. El limite de rechazo es 1000.
+            esperando.
 
       # Errores 5xx: no es un pico, pero aparece cuando el sistema esta
       # vencido (503 por no_quorum, por overload, o bugs). Vale la pena verlo.
@@ -82,17 +86,19 @@ groups:
             Hace mas de 15 s que no se puede scrapear este nodo. Puede estar
             caido o particionado.
 
-      # Menos nodos de los esperados (uno se cae y desaparece del DNS). Con 3
-      # replicas en el compose, el cluster deberia verse siempre de a 3.
+      # Menos nodos de los esperados en la REGION PRINCIPAL (uno se cae y
+      # desaparece del DNS). Son 3 replicas en el compose. El sitio de
+      # contingencia no cuenta: el laboratorio lo corta a proposito en el
+      # experimento de desastre, y eso no es un cluster incompleto.
       - alert: ClusterIncompleto
-        expr: count(up{job="levantar"}) < 3
+        expr: count(up{job="levantar", site="principal"}) < 3
         for: 15s
         labels:
           severity: warning
           servicio: levantar
         annotations:
-          summary: "El cluster tiene menos de 3 nodos visibles"
+          summary: "La region principal tiene menos de 3 nodos visibles"
           description: >
-            Prometheus ve {{ printf "%.0f" $value }} nodo(s) con job
-            "levantar". Si un nodo se cae y desaparece del DNS, esta es la
-            alerta que lo detecta.
+            Prometheus ve {{ printf "%.0f" $value }} nodo(s) en la region
+            principal (site="principal"). Si un nodo se cae y desaparece del
+            DNS, esta es la alerta que lo detecta.

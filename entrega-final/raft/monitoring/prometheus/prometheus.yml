@@ -1,4 +1,4 @@
-# Prometheus para el checkpoint 2.
+# Prometheus para la entrega final (Raft).
 #
 # Cada nodo de la app expone sus metricas en /metrics (puerto 4000). Son por
 # nodo, asi que se scrapea a cada uno directo: NUNCA por nginx, que balancea y
@@ -25,17 +25,39 @@ alerting:
 scrape_configs:
   - job_name: levantar
     metrics_path: /metrics
+    # Los nodos se descubren por el DNS de Docker, en dos grupos: la región
+    # principal ("app", 3 réplicas) y el sitio de contingencia (1 nodo, no
+    # vota: copia cada vuelo para seguir vendiendo si la región principal
+    # desaparece). Cada grupo se etiqueta con "site" para poder distinguirlo
+    # en los paneles: mismo job, mismas métricas, distinto rol.
     dns_sd_configs:
       - names:
           - app
         type: A
         port: 4000
         refresh_interval: 5s
+      - names:
+          - contingencia
+        type: A
+        port: 4000
+        refresh_interval: 5s
     # El nombre del target es la IP. Cada muestra trae ademas la etiqueta
     # "instance" con esa IP: es lo que identifica al nodo en los paneles.
+    #
+    # "site" sale del nombre DNS por el que se descubrió el target
+    # (__meta_dns_name): dns_sd_configs no acepta labels propios. El servicio
+    # "app" es la región principal; "contingencia" ya se llama así.
     relabel_configs:
       - source_labels: [__address__]
         target_label: instance
+      - source_labels: [__meta_dns_name]
+        regex: app
+        target_label: site
+        replacement: principal
+      - source_labels: [__meta_dns_name]
+        regex: contingencia
+        target_label: site
+        replacement: contingencia
 
   - job_name: prometheus
     static_configs:

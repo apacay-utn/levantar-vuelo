@@ -174,7 +174,7 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum(rate(levantar_flight_operations_total{instance=~\"$instance\",result=\"overloaded\"}[30s]))",
+          "expr": "sum(rate(levantar_flight_operations_total{instance=~\"$instance\",result=\"saturated\"}[30s]))",
           "range": true,
           "refId": "A"
         }
@@ -322,7 +322,7 @@
     },
     {
       "id": 5,
-      "title": "2. Cola: pedidos esperando en el mailbox del vuelo mas cargado",
+      "title": "2. Cola: pedidos esperando en el servidor Raft del vuelo mas cargado",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -445,8 +445,8 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum(rate(levantar_flight_operations_total{instance=~\"$instance\",result=\"overloaded\"}[30s]))",
-          "legendFormat": "overloaded",
+          "expr": "sum(rate(levantar_flight_operations_total{instance=~\"$instance\",result=\"saturated\"}[30s]))",
+          "legendFormat": "saturated",
           "range": true,
           "refId": "B"
         },
@@ -456,8 +456,8 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum(rate(levantar_flight_operations_total{instance=~\"$instance\",result=\"no_quorum\"}[30s]))",
-          "legendFormat": "no_quorum",
+          "expr": "sum(rate(levantar_flight_operations_total{instance=~\"$instance\",result=\"timeout\"}[30s]))",
+          "legendFormat": "timeout (sin lider)",
           "range": true,
           "refId": "C"
         },
@@ -467,8 +467,8 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum(rate(levantar_flight_operations_total{instance=~\"$instance\",result=\"stale_epoch\"}[30s]))",
-          "legendFormat": "stale_epoch",
+          "expr": "sum(rate(levantar_flight_operations_total{instance=~\"$instance\",result=\"no_quorum\"}[30s]))",
+          "legendFormat": "no_quorum",
           "range": true,
           "refId": "D"
         },
@@ -544,8 +544,8 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum by (route) (rate(levantar_http_request_duration_seconds_sum{route=\"/flights/:id/reservations\"}[30s])) / sum by (route) (rate(levantar_http_request_duration_seconds_count{route=\"/flights/:id/reservations\"}[30s]))",
-          "legendFormat": "/flights/:id/reservations",
+          "expr": "sum by (route) (rate(levantar_http_request_duration_seconds_sum{route=\"/flights/:flight_id/reservations\"}[30s])) / sum by (route) (rate(levantar_http_request_duration_seconds_count{route=\"/flights/:flight_id/reservations\"}[30s]))",
+          "legendFormat": "/flights/:flight_id/reservations",
           "range": true,
           "refId": "B"
         },
@@ -555,8 +555,8 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum by (route) (rate(levantar_http_request_duration_seconds_sum{route=\"/flights/:id/reservations/:rid/seats\"}[30s])) / sum by (route) (rate(levantar_http_request_duration_seconds_count{route=\"/flights/:id/reservations/:rid/seats\"}[30s]))",
-          "legendFormat": "/flights/:id/reservations/:rid/seats",
+          "expr": "sum by (route) (rate(levantar_http_request_duration_seconds_sum{route=\"/flights/:flight_id/reservations/:rid/seats\"}[30s])) / sum by (route) (rate(levantar_http_request_duration_seconds_count{route=\"/flights/:flight_id/reservations/:rid/seats\"}[30s]))",
+          "legendFormat": "/flights/:flight_id/reservations/:rid/seats",
           "range": true,
           "refId": "C"
         }
@@ -564,7 +564,7 @@
     },
     {
       "id": 8,
-      "title": "Cluster: vuelos activos, copias en memoria y nodos conectados",
+      "title": "Cluster: vuelos con miembro, miembros Raft y nodos visibles",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -611,7 +611,7 @@
           },
           "editorMode": "code",
           "expr": "sum(levantar_flights_active{instance=~\"$instance\"})",
-          "legendFormat": "Vuelos activos",
+          "legendFormat": "Vuelos con miembro",
           "range": true,
           "refId": "A"
         },
@@ -621,8 +621,8 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum(levantar_replicas_in_memory{instance=~\"$instance\"})",
-          "legendFormat": "Copias en memoria",
+          "expr": "sum(levantar_raft_members_local{instance=~\"$instance\"})",
+          "legendFormat": "Miembros Raft",
           "range": true,
           "refId": "B"
         },
@@ -632,10 +632,21 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "count(up{job=\"levantar\"})",
-          "legendFormat": "Nodos visibles",
+          "expr": "count(up{job=\"levantar\", site=\"principal\"} == 1)",
+          "legendFormat": "Nodos region principal",
           "range": true,
           "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "count(up{job=\"levantar\", site=\"contingencia\"} == 1)",
+          "legendFormat": "Nodos contingencia",
+          "range": true,
+          "refId": "D"
         }
       ]
     }

@@ -33,6 +33,10 @@ defmodule LevantarVuelo.Application do
           # Mantiene los miembros de los grupos Raft de los vuelos cuando entran
           # o se caen nodos, y al arrancar relevanta los que había en disco.
           LevantarVuelo.Membership,
+          # Métricas del nodo para Prometheus (GET /metrics). Es dueño de las tablas
+          # ETS: si muere, el supervisor lo reinicia y se crean de nuevo vacías.
+          # Ver el moduledoc para por qué nadie más depende de que esté vivo.
+          LevantarVuelo.Metrics,
           {Bandit, plug: LevantarVuelo.Router, port: System.get_env("PORT", "4000")}
         ]
 

@@ -75,7 +75,7 @@ const rate30 = (s) => `sum(rate(${s}[30s]))`
 const panels = [
   stat('Pedidos por segundo', rate30(sel(req)), 'reqps',
     [{ color: 'green', value: null }, { color: 'orange', value: 300 }, { color: 'red', value: 500 }], 0, 8),
-  stat('Rechazados por saturacion (por segundo)', rate30(sel(ops, 'result="overloaded"')), 'reqps',
+  stat('Rechazados por saturacion (por segundo)', rate30(sel(ops, 'result="saturated"')), 'reqps',
     [{ color: 'green', value: null }, { color: 'red', value: 0.01 }], 8, 8),
   stat('Alertas activas', 'count(ALERTS{alertstate="firing", servicio="levantar"})', 'short',
     [{ color: 'green', value: null }, { color: 'red', value: 1 }], 16, 8),
@@ -86,29 +86,36 @@ const panels = [
     ['5xx', rate30(sel(req, 'status=~"5.."'))]
   ], 'reqps', 5),
 
-  serie('2. Cola: pedidos esperando en el mailbox del vuelo mas cargado', [
+  serie('2. Cola: pedidos esperando en el servidor Raft del vuelo mas cargado', [
     ['Maximo', `max(levantar_flight_mailbox_len{instance=~"$instance"})`],
     ['Total', `sum(levantar_flight_mailbox_len{instance=~"$instance"})`]
   ], 'short', 12),
 
+  // En Raft no hay epochs ni quorum de replicas: el grupo o tiene lider o
+  // responde :timeout. Los resultados posibles son los de Flights.result_tag/1.
   serie('3. Rechazos: operaciones por resultado', [
     ['ok', rate30(sel(ops, 'result="ok"'))],
-    ['overloaded', rate30(sel(ops, 'result="overloaded"'))],
+    ['saturated', rate30(sel(ops, 'result="saturated"'))],
+    ['timeout (sin lider)', rate30(sel(ops, 'result="timeout"'))],
     ['no_quorum', rate30(sel(ops, 'result="no_quorum"'))],
-    ['stale_epoch', rate30(sel(ops, 'result="stale_epoch"'))],
     ['error', rate30(sel(ops, 'result="error"'))]
   ], 'ops', 19),
 
+  // Las rutas son las de Plug.Router tal como las nombra (:id en los vuelos,
+  // :flight_id en las reservas): es lo que queda en el label "route".
   serie('4. Latencia: promedio por ruta (segundos)', [
     ['/flights/:id', `sum by (route) (rate(${dur}_sum{route="/flights/:id"}[30s])) / sum by (route) (rate(${dur}_count{route="/flights/:id"}[30s]))`],
-    ['/flights/:id/reservations', `sum by (route) (rate(${dur}_sum{route="/flights/:id/reservations"}[30s])) / sum by (route) (rate(${dur}_count{route="/flights/:id/reservations"}[30s]))`],
-    ['/flights/:id/reservations/:rid/seats', `sum by (route) (rate(${dur}_sum{route="/flights/:id/reservations/:rid/seats"}[30s])) / sum by (route) (rate(${dur}_count{route="/flights/:id/reservations/:rid/seats"}[30s]))`]
+    ['/flights/:flight_id/reservations', `sum by (route) (rate(${dur}_sum{route="/flights/:flight_id/reservations"}[30s])) / sum by (route) (rate(${dur}_count{route="/flights/:flight_id/reservations"}[30s]))`],
+    ['/flights/:flight_id/reservations/:rid/seats', `sum by (route) (rate(${dur}_sum{route="/flights/:flight_id/reservations/:rid/seats"}[30s])) / sum by (route) (rate(${dur}_count{route="/flights/:flight_id/reservations/:rid/seats"}[30s]))`]
   ], 's', 26),
 
-  serie('Cluster: vuelos activos, copias en memoria y nodos conectados', [
-    ['Vuelos activos', `sum(levantar_flights_active{instance=~"$instance"})`],
-    ['Copias en memoria', `sum(levantar_replicas_in_memory{instance=~"$instance"})`],
-    ['Nodos visibles', `count(up{job="levantar"})`]
+  // La region principal son 3 nodos y la contingencia 1: se muestra por
+  // sitio para que se vea cuando el laboratorio corta la contingencia.
+  serie('Cluster: vuelos con miembro, miembros Raft y nodos visibles', [
+    ['Vuelos con miembro', `sum(levantar_flights_active{instance=~"$instance"})`],
+    ['Miembros Raft', `sum(levantar_raft_members_local{instance=~"$instance"})`],
+    ['Nodos region principal', `count(up{job="levantar", site="principal"} == 1)`],
+    ['Nodos contingencia', `count(up{job="levantar", site="contingencia"} == 1)`]
   ], 'short', 33)
 ]
 

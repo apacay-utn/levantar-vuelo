@@ -37,7 +37,7 @@ defmodule LevantarVuelo.Flights do
     * Los errores de negocio de `Flight` llegan tal cual.
   """
 
-  alias LevantarVuelo.{Capacidad, Clock, Flight, FlightMachine, Replicas, Site}
+  alias LevantarVuelo.{Capacidad, Clock, Flight, FlightMachine, Metrics, Replicas, Site}
   alias LevantarVuelo.Lab.Events
 
   @system :default
@@ -223,6 +223,9 @@ defmodule LevantarVuelo.Flights do
     with {_name, _node} = server <- registered_server(flight_id),
          {:ok, members, _leader} <- :ra.members({:local, server}),
          {:ok, _leader} <- :ra.delete_cluster(members, Replicas.timeout()) do
+      # Corre en el nodo que tenía el miembro: es el que tiene sus series en
+      # las métricas (las tablas son por nodo, ver Metrics.forget_flight/1)
+      Metrics.forget_flight(flight_id)
       :ok
     else
       # Sin líder no se confirma: {:error, :timeout}
@@ -234,8 +237,15 @@ defmodule LevantarVuelo.Flights do
   # Borra a la fuerza el miembro de este nodo, si queda (por erpc, ver sweep/2)
   def force_delete_here(flight_id) do
     case registered_server(flight_id) do
-      nil -> :none
-      server -> :ra.force_delete_server(@system, server, Replicas.timeout())
+      nil ->
+        # Aunque ya no tenga miembro, puede quedarle una serie de una
+        # operación que atendió antes de perderlo
+        Metrics.forget_flight(flight_id)
+        :none
+
+      server ->
+        Metrics.forget_flight(flight_id)
+        :ra.force_delete_server(@system, server, Replicas.timeout())
     end
   end
 
@@ -370,6 +380,14 @@ defmodule LevantarVuelo.Flights do
   defp report(_flight_id, :location, _result, _leader, _start), do: :ok
 
   defp report(flight_id, request, result, leader, start) do
+    # La misma clasificación vale para el laboratorio y para las métricas:
+    # cada operación contada una vez, en el nodo que la atendió.
+    Metrics.inc(:flight_operations,
+      flight_id: flight_id,
+      op: op_name(request),
+      result: result_tag(result)
+    )
+
     Events.emit(:command, %{
       flight: flight_id,
       op: op_name(request),
