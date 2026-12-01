@@ -1,7 +1,7 @@
 defmodule LevantarVuelo.MetricsTest do
   use ExUnit.Case, async: false
 
-  alias LevantarVuelo.{Flights, Metrics}
+  alias LevantarVuelo.{Capacidad, Flights, Metrics}
 
   # Las tablas son por nodo (un solo dueño: el proceso Metrics), así que cada
   # test arranca con todos los contadores en cero.
@@ -194,6 +194,28 @@ defmodule LevantarVuelo.MetricsTest do
 
     assert Metrics.render() =~
              ~S(levantar_flight_operations_total{flight_id="fl_ops",op="get",result="ok"} 1)
+  end
+
+  # Un pedido rechazado por saturación no llega a Raft, así que no pasa por
+  # report/5 y el laboratorio no recibe `command`. Pero para el monitoreo sí es
+  # una operación sobre el vuelo, y con otro resultado: sin contarla acá, el
+  # dashboard no distingue "saturado" (vuelo-caliente) de "sin mayoría"
+  # (sin-mayoria): los dos son un 503 en el contador HTTP.
+  test "un pedido rechazado por saturación queda contado como result saturated" do
+    flight("fl_sat")
+    on_exit(fn -> Capacidad.set(0) end)
+    :ok = Capacidad.set(1)
+
+    # El primero ocupa al nodo 1 s; el segundo tendría que esperar más que el
+    # máximo, así que se rechaza sin llegar a Raft (ver capacidad_test.exs)
+    first = Task.async(fn -> Flights.reserve("fl_sat", "u1", "r1") end)
+    Process.sleep(50)
+    assert {:error, :saturated} = Flights.reserve("fl_sat", "u2", "r2")
+    assert {:ok, _} = Task.await(first)
+
+    assert Metrics.get(:flight_operations, flight_id: "fl_sat", op: :reserve, result: :saturated) == 1
+    assert Metrics.get(:flight_operations, flight_id: "fl_sat", op: :reserve, result: :ok) == 1
+    assert Metrics.render() =~ ~S(op="reserve",result="saturated")
   end
 
   # Un vuelo borrado no deja sus series para siempre en /metrics

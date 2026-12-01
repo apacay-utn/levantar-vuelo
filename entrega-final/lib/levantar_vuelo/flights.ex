@@ -359,13 +359,17 @@ defmodule LevantarVuelo.Flights do
         case charge(request) do
           :ok ->
             {result, leader} = run(server, request)
+            count(flight_id, request, result)
             report(flight_id, request, result, leader, start)
             result
 
           # Rechazado antes de llegar a Raft: seguro que no se aplicó. No se
           # emite `command`: el líder nunca lo vio (el lab lo ve como un 503
-          # en el evento `http` y en la capacidad del nodo)
+          # en el evento `http` y en la capacidad del nodo). Para el monitoreo
+          # sí se cuenta: es un 503 igual que el de no tener mayoría, y esta
+          # serie es lo que los distingue en el dashboard.
           {:error, :saturated} = error ->
+            count(flight_id, request, error)
             error
         end
     end
@@ -377,17 +381,26 @@ defmodule LevantarVuelo.Flights do
   defp charge({:query, :query_flight}), do: Capacidad.charge()
   defp charge(_request), do: :ok
 
-  defp report(_flight_id, :location, _result, _leader, _start), do: :ok
+  # Cada operación sobre un vuelo queda contada una sola vez, en el nodo que
+  # la atendió, haya llegado a Raft o no (ver local/2). Es lo que consulta el
+  # dashboard: el resultado es el mismo que ve el laboratorio en `command`.
+  # `location` no: es una consulta interna de enrutamiento, no una operación.
+  defp count(_flight_id, :location, _result), do: :ok
 
-  defp report(flight_id, request, result, leader, start) do
-    # La misma clasificación vale para el laboratorio y para las métricas:
-    # cada operación contada una vez, en el nodo que la atendió.
+  defp count(flight_id, request, result) do
     Metrics.inc(:flight_operations,
       flight_id: flight_id,
       op: op_name(request),
       result: result_tag(result)
     )
+  end
 
+  # Le cuenta al laboratorio por qué miembro pasó el pedido y quién era el
+  # líder (ver Lab.Events). Solo si llegó a Raft: sin líder no hay nada que
+  # decir, y el rechazo por saturación ya se ve como un 503 en el evento `http`.
+  defp report(_flight_id, :location, _result, _leader, _start), do: :ok
+
+  defp report(flight_id, request, result, leader, start) do
     Events.emit(:command, %{
       flight: flight_id,
       op: op_name(request),

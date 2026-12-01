@@ -92,11 +92,17 @@ const panels = [
   ], 'short', 12),
 
   // En Raft no hay epochs ni quorum de replicas: el grupo o tiene lider o
-  // responde :timeout. Los resultados posibles son los de Flights.result_tag/1.
+  // responde :timeout. Los resultados que llegan a Raft son los de
+  // Flights.result_tag/1; "saturated" es distinto: lo fija Capacidad antes de
+  // llegar a Raft (Flights.count/3), y es lo que separa "saturado"
+  // (vuelo-caliente) de "sin mayoría" (sin-mayoria): los dos son un 503.
   serie('3. Rechazos: operaciones por resultado', [
     ['ok', rate30(sel(ops, 'result="ok"'))],
     ['saturated', rate30(sel(ops, 'result="saturated"'))],
-    ['timeout (sin lider)', rate30(sel(ops, 'result="timeout"'))],
+    // "timeout" es lo que da un vuelo sin mayoría (sin-mayoria): la operación
+    // se manda y expira esperando una mayoría que no hay. "no_quorum" queda
+    // para el rechazo inmediato, si el grupo lo contesta antes de esperar.
+    ['timeout (sin mayoría o sin líder)', rate30(sel(ops, 'result="timeout"'))],
     ['no_quorum', rate30(sel(ops, 'result="no_quorum"'))],
     ['error', rate30(sel(ops, 'result="error"'))]
   ], 'ops', 19),

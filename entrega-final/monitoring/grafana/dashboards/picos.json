@@ -457,7 +457,7 @@
           },
           "editorMode": "code",
           "expr": "sum(rate(levantar_flight_operations_total{instance=~\"$instance\",result=\"timeout\"}[30s]))",
-          "legendFormat": "timeout (sin lider)",
+          "legendFormat": "timeout (sin mayoría o sin líder)",
           "range": true,
           "refId": "C"
         },
