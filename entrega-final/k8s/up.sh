@@ -21,7 +21,7 @@ paso() { printf '\n==> %s\n' "$1"; }
 
 command -v kind >/dev/null || { echo "Falta kind: winget install Kubernetes.kind (y abrí otra terminal)"; exit 1; }
 
-paso "1/5 Cluster (kind create cluster), si no existe"
+paso "1/6 Cluster (kind create cluster), si no existe"
 if kind get clusters 2>/dev/null | grep -qx "$CLUSTER"; then
   echo "Ya existe el cluster $CLUSTER"
 else
@@ -31,15 +31,15 @@ fi
 # crea el contexto kind-<nombre>; nos aseguramos de que kubectl use ese.
 kubectl config use-context "kind-$CLUSTER"
 
-paso "2/5 Imagen (docker build)"
+paso "2/6 Imagen (docker build)"
 docker build ${BUILD_FLAGS:-} -t "$IMAGE" .
 
-paso "3/5 Copiar la imagen a los nodos (kind load)"
+paso "3/6 Copiar la imagen a los nodos (kind load)"
 # Los nodos de kind son contenedores con su propio runtime: no ven las imágenes
 # de tu Docker. Hay que copiárselas a cada uno.
 kind load docker-image "$IMAGE" --name "$CLUSTER"
 
-paso "4/5 Aplicar los manifiestos (kubectl apply)"
+paso "4/6 Aplicar los manifiestos (kubectl apply)"
 # apply es declarativo: le das el estado que querés y Kubernetes hace lo
 # necesario para llegar ahí. Si nada cambió, no hace nada.
 #
@@ -56,7 +56,14 @@ else
   kubectl apply -f k8s/app/
 fi
 
-paso "5/5 Esperar a que los pods estén disponibles (kubectl rollout status)"
+paso "5/6 Monitoreo (kubectl apply)"
+# Prometheus dentro del cluster, para los experimentos del lab que solo corren
+# en kind (ver k8s/monitoring/). Descubre los pods por los Services de la app,
+# así que no hay que tocar nada cuando un pod se crea o se reemplaza.
+# La imagen es pública y no cambia: alcanza con apply, sin rollout restart.
+kubectl apply -f k8s/monitoring/
+
+paso "6/6 Esperar a que los pods estén disponibles (kubectl rollout status)"
 # Cada pod nuevo se declara listo recién cuando ningún vuelo espera una
 # reparación (ver /ready en k8s/app/4-deployment.yaml): con muchos vuelos, cada
 # paso tarda más. Con unos 50 vuelos, el reemplazo entero tarda un par de
@@ -64,10 +71,13 @@ paso "5/5 Esperar a que los pods estén disponibles (kubectl rollout status)"
 # pestillo (cada uno se declara listo igual, y lo deja en su log).
 kubectl rollout status deployment/levantar-vuelo --timeout=12m
 kubectl rollout status deployment/levantar-vuelo-contingencia --timeout=5m
+# Prometheus tarda unos segundos en arrancar y descubrir los pods
+kubectl rollout status deployment/levantar-prometheus --timeout=2m
 # -o wide agrega la IP de cada pod y en qué nodo quedó
 kubectl get pods -o wide
 
 echo
 echo "Listo. Región principal:      curl localhost:4180/health"
 echo "      Sitio de contingencia: curl localhost:4181/health"
+echo "      Monitoreo:             http://localhost:4182   (Prometheus, ver docs/kubernetes.md)"
 echo "Guía y experimentos: docs/kubernetes.md"

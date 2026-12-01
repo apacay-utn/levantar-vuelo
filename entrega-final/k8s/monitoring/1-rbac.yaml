@@ -1,0 +1,36 @@
+# Monitoreo dentro del cluster (kind).
+#
+#   kubectl --context kind-levantar-vuelo-raft apply -f k8s/monitoring/
+#
+# Prometheus descubre los pods por los Services de la app (sus endpoints), así
+# ve los pods que el lab crea y borra en los experimentos de kind. Para leer
+# endpoints, pods y services del namespace hace falta este permiso (RBAC).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: levantar-prometheus
+  namespace: default
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: levantar-prometheus
+  namespace: default
+rules:
+  - apiGroups: [""]
+    resources: ["endpoints", "pods", "services"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: levantar-prometheus
+  namespace: default
+subjects:
+  - kind: ServiceAccount
+    name: levantar-prometheus
+    namespace: default
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: levantar-prometheus

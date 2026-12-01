@@ -47,7 +47,7 @@ Que el nombre y los puertos sean otros permite tener los dos clusters a la vez, 
 
 - **Docker Desktop** con unos **2 GB de memoria libres**. Es una estimación a partir de lo medido en checkpoint-kubernetes: el nodo de control usaba ~710 MB y cada worker con su pod ~250-300 MB. Para ver cuánto queda: `docker run --rm alpine:3.19 free -m`.
 - **kubectl** (viene con Docker Desktop) y **kind** (`winget install Kubernetes.kind`).
-- Los puertos **4180** y **4181** libres.
+- Los puertos **4180**, **4181** y **4182** libres.
 
 ### Un solo comando
 
@@ -57,7 +57,7 @@ Desde la raíz de `entrega-final`, en Git Bash:
 sh k8s/up.sh
 ```
 
-Crea el cluster si no existe, arma la imagen, la copia a las máquinas, aplica los manifiestos y espera a los dos Deployments. Si tu red necesita los `extra_hosts` para bajar dependencias:
+Crea el cluster si no existe, arma la imagen, la copia a las máquinas, aplica los manifiestos (los de la app y los del monitoreo) y espera a los Deployments. Si tu red necesita los `extra_hosts` para bajar dependencias:
 
 ```bash
 BUILD_FLAGS="--add-host repo.hex.pm:151.101.193.91 --add-host builds.hex.pm:151.101.193.91" sh k8s/up.sh
@@ -66,6 +66,7 @@ BUILD_FLAGS="--add-host repo.hex.pm:151.101.193.91 --add-host builds.hex.pm:151.
 ```bash
 curl localhost:4180/health     # región principal
 curl localhost:4181/health     # contingencia
+curl localhost:4182/-/ready    # monitoreo (Prometheus)
 ```
 
 ### Bajarlo
@@ -92,6 +93,33 @@ kubectl exec -it deploy/levantar-vuelo-contingencia -- sh -c 'iex --name consola
 ```
 
 **El grupo Raft de un vuelo:** `GET /flights/:id/location` (ver el README). El campo `container` sale vacío en Kubernetes: para saber qué pod es, buscá la IP del nodo (`levantar@10.244.x.y`) en `kubectl get pods -o wide`.
+
+**Monitoreo:** [http://localhost:4182](http://localhost:4182) es Prometheus, dentro del cluster (`k8s/monitoring/`). Descubre los pods por los dos Services de la app y los marca con `site="principal"` o `site="contingencia"`, así que las consultas son las mismas que en docker compose. En **Status → Targets** se ve a quién está scrapeando (debería haber 4: 3 de la región principal y 1 de contingencia). Consultas útiles para mirar un experimento mientras corre:
+
+```text
+sum by (site) (up{job="levantar"})                            # nodos vivos por sitio
+sum(levantar_flights_active)                                  # grupos Raft activos
+sum by (result) (rate(levantar_flight_operations_total[30s])) # operaciones: ok, timeout, no_quorum...
+sum by (status) (rate(levantar_http_requests_total[30s]))     # pedidos HTTP por código
+```
+
+Lo que muestra cada experimento, medido corriendo el laboratorio con el monitoreo encima:
+
+| Experimento | Qué se ve |
+|---|---|
+| `muere-el-lider`, `reemplazo-de-copia`, `apagar-maquina`, `pdb` | `up` de la región principal baja y vuelve. Al reemplazar un pod, `up` pasa por **4** un instante: Kubernetes crea el nuevo antes de soltar el viejo. |
+| `desastre` | `up` de la región principal cae a **0**; contingencia sigue en 1 y `levantar_flights_active` queda en el lado de contingencia. |
+| `failback` | `up` de la región principal vuelve a 3 y los grupos vuelven a la región principal. |
+| `sin-mayoria` | Las operaciones dan `result="timeout"` y los pedidos HTTP **503**: el nodo solo no puede confirmar nada. No da `no_quorum`: la operación se manda y expira. |
+| `vuelo-caliente`, `escalar` | `result="saturated"` en el contador de operaciones (el nodo del líder del vuelo caliente rechaza antes de llegar a Raft) y los pedidos dan **503**. Al escalar, `up` sube. |
+
+Dos cosas a tener en cuenta al leerlo. Los contadores (`levantar_flight_operations_total`, `levantar_http_requests_total`) viven **en el nodo que atendió la operación**: cuando un pod muere, sus contadores se van con él, así que en `desastre` el total de `ok` cae a 0 sin que eso sea un contador de pérdidas. Y con un solo pod de contingencia, matarlo no se ve en `up`: Kubernetes levanta el reemplazo antes del próximo scrape (5 s); se nota por el nombre del pod en Targets, que cambia.
+
+Si el cluster se creó **antes** de que existiera el mapeo del puerto 4182 (está en `k8s/kind.yaml`, y solo aplica al crearlo), se llega igual con:
+
+```bash
+kubectl port-forward svc/levantar-prometheus 9090:9090    # y abrir localhost:9090
+```
 
 ## 4. Un vuelo para los experimentos
 

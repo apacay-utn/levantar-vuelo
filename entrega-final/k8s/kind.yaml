@@ -34,12 +34,16 @@ nodes:
     # mapeos publican los puertos del nodo de control en localhost.
     #   localhost:4180 → región principal    (k8s/app/3-service-http.yaml)
     #   localhost:4181 → sitio de contingencia (k8s/app/6-contingencia.yaml)
+    #   localhost:4182 → Prometheus           (k8s/monitoring/4-prometheus-service.yaml)
     extraPortMappings:
       - containerPort: 30080
         hostPort: 4180
         listenAddress: "127.0.0.1"
       - containerPort: 30081
         hostPort: 4181
+        listenAddress: "127.0.0.1"
+      - containerPort: 30090
+        hostPort: 4182
         listenAddress: "127.0.0.1"
 
   # Tres workers para la región principal: uno por pod de levantar-vuelo, así

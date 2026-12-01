@@ -1,0 +1,52 @@
+# Prometheus dentro del cluster. Lo usan los experimentos del lab que
+# corren en kind (ver 2-prometheus-config.yaml para lo que descubre).
+#
+# Los datos van en un emptyDir: viven mientras el pod viva. Para un laboratorio
+# alcanza (los experimentos duran minutos); si el pod se recrea, arranca de 0.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: levantar-prometheus
+  namespace: default
+  labels:
+    app: levantar-prometheus
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: levantar-prometheus
+  template:
+    metadata:
+      labels:
+        app: levantar-prometheus
+    spec:
+      serviceAccountName: levantar-prometheus
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.5.0
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --storage.tsdb.retention.time=2h
+            - --web.enable-lifecycle
+          ports:
+            - name: http
+              containerPort: 9090
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus
+              readOnly: true
+            - name: data
+              mountPath: /prometheus
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+      volumes:
+        - name: config
+          configMap:
+            name: levantar-prometheus-config
+        - name: data
+          emptyDir: {}

@@ -1,0 +1,63 @@
+# La configuración de Prometheus dentro del cluster.
+#
+# Descubre los pods por los endpoints de los dos Services HTTP:
+#   levantar-vuelo             (3-service-http.yaml)  -> región principal
+#   levantar-vuelo-contingencia (6-contingencia.yaml) -> sitio de contingencia
+# y los marca con la etiqueta `site`, igual que en docker compose: el dashboard
+# (monitoring/grafana) es el mismo para los dos entornos.
+#
+# El intervalo es de 5 s (en compose, 15 s): los experimentos del lab duran
+# minutos y hay cambios (un pod que muere, una elección) que en 15 s se pierden.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: levantar-prometheus-config
+  namespace: default
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 5s
+      evaluation_interval: 5s
+
+    scrape_configs:
+      - job_name: levantar
+        metrics_path: /metrics
+        kubernetes_sd_configs:
+          - role: endpoints
+            namespaces:
+              own_namespace: true
+
+        relabel_configs:
+          # Solo los dos Services HTTP de la app, por nombre. (Los Services no
+          # tienen etiquetas: el "app: levantar-vuelo" está en los pods, y es el
+          # selector con que el Service los encuentra, no una etiqueta propia.)
+          #   levantar-vuelo              -> región principal
+          #   levantar-vuelo-contingencia -> sitio de contingencia
+          # No entra levantar-vuelo-nodos (el headless): su único puerto es epmd.
+          - source_labels: [__meta_kubernetes_service_name]
+            action: keep
+            regex: levantar-vuelo(-contingencia)?
+
+          # Solo el puerto http (4000), no epmd
+          - source_labels: [__meta_kubernetes_endpoint_port_name]
+            action: keep
+            regex: http
+
+          # El sitio, a partir del nombre del Service. La segunda está anclada
+          # (^...$): sin eso también matchearía "levantar-vuelo-contingencia" y,
+          # al evaluarse después, lo marcaría como principal.
+          - source_labels: [__meta_kubernetes_service_name]
+            action: replace
+            target_label: site
+            regex: levantar-vuelo-contingencia
+            replacement: contingencia
+          - source_labels: [__meta_kubernetes_service_name]
+            action: replace
+            target_label: site
+            regex: ^levantar-vuelo$
+            replacement: principal
+
+          # El nombre del pod como instancia (más legible que la IP)
+          - source_labels: [__meta_kubernetes_pod_name]
+            action: replace
+            target_label: instance
