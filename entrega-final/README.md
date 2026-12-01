@@ -74,7 +74,7 @@ docker compose -f docker-compose.yml -f monitoring/docker-compose.yml up -d
 
 Las alertas avisan cuando les toca: un nodo que no responde, la región principal con menos de 3 nodos, más del 10% de errores 5xx, un pico de más de 500 pedidos por segundo, un nodo rechazando por saturación y un vuelo con más de 100 pedidos en cola.
 
-Para verlo disparar sin esperar un pico real, `node monitoring/demo-pico.mjs` genera carga sobre un vuelo. En kind el monitoreo es solo Prometheus (sin Grafana): `sh k8s/up.sh` lo levanta en http://localhost:4182. Detalle de la decisión en [docs/tradeoffs.md, sección 21](docs/tradeoffs.md#21-monitoreo-prometheus-grafana).
+Para verlo disparar sin esperar un pico real, `node monitoring/demo-pico.mjs` genera carga sobre un vuelo. En kind el monitoreo es solo Prometheus (sin Grafana): `sh k8s/up.sh` lo levanta en http://localhost:4182. Detalle de la decisión en [docs/tradeoffs.md, sección 21](docs/tradeoffs.md#21-monitoreo-prometheus--grafana).
 
 ### Laboratorio
 

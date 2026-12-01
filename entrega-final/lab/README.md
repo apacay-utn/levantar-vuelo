@@ -41,8 +41,8 @@ El lab escucha **solo en `127.0.0.1:4280`**, porque ejecuta `kubectl` y `docker`
 | `LAB_PORT` | `4280` | Puerto del lab (el 4200 suele estar ocupado por Angular) |
 | `LAB_TARGET` / `LAB_DR_TARGET` | kind: `localhost:4180` / `4181`; compose: `4480` / `4482` | Entradas de la región principal y de contingencia |
 | `KUBE_CONTEXT` | `kind-levantar-vuelo-raft` | Contexto de kubectl |
-| `COMPOSE_PROJECT`, `COMPOSE_DIR` | `raft`, `..` | Proyecto y carpeta de docker compose |
-| `LAB_RESUMEN` | `../../../repaso-arquitecturas-concurrentes.html` | El resumen de estudio que enlazan los conceptos del dashboard (`/resumen`) |
+| `COMPOSE_PROJECT`, `COMPOSE_DIR` | vacío, `..` | Proyecto y carpeta de docker compose. Sin `COMPOSE_PROJECT`, el nombre del proyecto es el de la carpeta del compose (`entrega-final`), igual que lo deriva Docker Compose |
+| `LAB_RESUMEN` | `../../../repaso-arquitecturas-concurrentes.html` | El resumen de estudio que enlazan los conceptos del dashboard (`/resumen`). Es un archivo **fuera del repo**: si no está, `/resumen` da 404 y el resto del dashboard funciona igual |
 
 ## API
 
