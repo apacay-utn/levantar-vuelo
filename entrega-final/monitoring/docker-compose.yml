@@ -1,7 +1,7 @@
 # Monitoreo de la entrega final (Raft): Prometheus + Grafana + Alertmanager.
 #
 # Es OPCIONAL y va aparte del docker-compose.yml principal, que no se toca.
-# Se suma con dos -f (desde raft/):
+# Se suma con dos -f (desde entrega-final/):
 #
 #   docker compose -f docker-compose.yml -f monitoring/docker-compose.yml up -d
 #

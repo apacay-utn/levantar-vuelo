@@ -328,7 +328,7 @@ La solución es esperar el "estado verde" antes de seguir: un pod que arranca no
 - **Los eventos viajan por `:pg`, como los avisos a usuarios.** Si nadie escucha, emitir no cuesta nada. Los cambios de rol los emite `FlightMachine.state_enter/2`: es un efecto "afuera" que no cambia el estado, así que no rompe el determinismo.
 - **Cada evento lleva la hora del nodo (con su desfase) y un contador por nodo.** El dashboard puede mostrar por qué no se pueden ordenar eventos de nodos distintos por su hora.
 
-**Alternativa descartada: Prometheus + Grafana.** Sirven para métricas agregadas (pedidos por segundo, latencia), no para ver *qué* pedido fue a *qué* líder, ni una elección en vivo. Pueden sumarse después para las métricas.
+**Dos herramientas, para dos cosas distintas.** Prometheus + Grafana se descartaron para *esto* (ver *qué* pedido fue a *qué* líder, o una elección en vivo) porque sirven para métricas agregadas, no para eventos sueltos. Pero sí se sumaron después para lo que sí hacen bien: cuánto tráfico entra, cómo sale cada operación, y si los nodos siguen vivos. Ver la sección 21.
 
 **Costo y riesgo:**
 - `/debug` no pide autenticación y permite desfasar relojes. Viene apagado en producción (`LAB_ENABLED`).
@@ -467,6 +467,41 @@ A `Seconds_Behind_Master` de MySQL le pasa algo parecido. El experimento está e
 
 ---
 
+## 21. Monitoreo: Prometheus + Grafana
+
+**Decisión:** cada nodo expone `/metrics` en formato Prometheus (`LevantarVuelo.Metrics`), y un stack aparte lo lee. En docker compose es Prometheus + Grafana + Alertmanager (`monitoring/`, en un compose aparte que se suma al principal). En kind, solo Prometheus, adentro del cluster (`k8s/monitoring/`).
+
+**Por qué aparte:** la app funciona igual sin el monitoreo. El laboratorio ya muestra cada evento en vivo; esto mide lo otro, desde afuera del sistema.
+
+**Qué se mide.** Todos contadores y resúmenes en ETS, sin dependencias:
+
+- `levantar_http_requests_total`: pedidos HTTP por método, ruta normalizada y estado de respuesta.
+- `levantar_http_request_duration_seconds`: latencia por ruta.
+- `levantar_flight_operations_total`: operaciones de vuelo, **etiquetadas por resultado** (`ok`, `timeout`, `saturated`, `no_quorum`, `error`).
+- `levantar_flights_closed_total`: vuelos cerrados, por motivo.
+- `levantar_flights_active`, `levantar_flight_mailbox_len`, `levantar_raft_members_local`, `levantar_nodes_connected`: el estado de cada nodo y de cada vuelo.
+
+**La etiqueta `result` es la decisión importante.** Un 503 por no tener mayoría y un 503 por estar saturado son el mismo código HTTP. En el contador HTTP son indistinguibles; en el de operaciones no. Así se puede distinguir "no vendió porque no pudo" de "no vendió porque no quiso".
+
+**Nunca voltea al que cuenta.** Cada contador y resumen hace `rescue ArgumentError`: si la tabla no está, el pedido sigue y la métrica no. Una métrica no puede romper una venta.
+
+**Cómo se descubre cada nodo.** En docker compose, por el DNS de Docker: se pregunta por `app` y por `contingencia`, y cada respuesta es un target. La etiqueta `site` sale del nombre por el que se descubrió, así se distingue la región principal de contingencia sin configurar nada a mano. En Kubernetes, por los Services, y ahí el scrape es cada 5 s en vez de cada 1 s.
+
+**Las alertas (`monitoring/prometheus/rules.yml`).** Cada una avisa cuando le toca:
+
+| Alerta | Condición | Qué significa |
+|---|---|---|
+| `NodoCaido` | Un `up == 0` por 15 s | Un nodo no responde `/metrics` |
+| `ClusterIncompleto` | Menos de 3 principales visibles | La región principal perdió nodos |
+| `Errores5xx` | Más del 10% de pedidos con 5xx | El cluster está fallando pedidos |
+| `PicoDeDemanda` | Más de 500 pedidos por segundo | Hubo un pico de tráfico |
+| `VueloSaturado` | Alguna operación con `result="saturated"` | Un nodo está rechazando por capacidad |
+| `ColaAcumulada` | Un vuelo con más de 100 pedidos en su mailbox | Un vuelo no da abasto |
+
+**Alternativa descartada: Telemetry + Prometheus exporter de Elixir.** Hubiera sido la forma estándar. Se hizo a mano porque son contadores simples, se lee el texto de `/metrics` directamente, y así no entra una dependencia más.
+
+---
+
 ## Límites conocidos
 
 | Límite | Qué pasa | Por qué lo aceptamos |
@@ -495,9 +530,11 @@ A `Seconds_Behind_Master` de MySQL le pasa algo parecido. El experimento está e
 
 ## Pendiente para la entrega final
 
-| Tema | Notas |
+Lo que estaba planeado para esta entrega y en qué quedó:
+
+| Tema | Estado |
 |---|---|
-| Laboratorio: ver y estresar el cluster | Dashboard con los grupos Raft, generador de carga, inyección de fallas y verificador de invariantes (que nunca se venda de más ni se pierda una venta confirmada) |
-| Métricas con Prometheus y Grafana | `ra` publica contadores por grupo (seshat) |
-| Inbox persistente de notificaciones | Hoy los avisos son best-effort |
-| Autoscaling | El rebalanceo ya está (secciones 6 y 7): los nodos nuevos reciben copias y lideran su parte, y un nodo que se apaga entrega sus liderazgos. Para estudiarlo hay un autoescalador en el lab con una capacidad simulada por nodo (sección 18), medido en kind el 2026-11-21; el HPA por CPU sigue como opción (`sh k8s/autoscale.sh on`, ver kubernetes.md 5.6). Los dos suben de a un pod cada 30 s y bajan de a uno por minuto (ver "Bajar varios pods a la vez"). Con métricas reales: KEDA |
+| Laboratorio: ver y estresar el cluster | **Hecho.** Dashboard con los grupos Raft, generador de carga, inyección de fallas y verificador de invariantes. Ver [laboratorio.md](laboratorio.md). |
+| Métricas con Prometheus y Grafana | **Hecho.** Se hizo a mano con contadores en ETS, no con los de `ra`: se necesitaba medir por pedido y por resultado, no por grupo. Ver la sección 21. |
+| Autoscaling | **Hecho, con capacidad simulada.** Autoescalador en el lab, medido en kind el 2026-11-21; el HPA por CPU sigue como opción (`sh k8s/autoscale.sh on`, ver kubernetes.md 5.6). Con métricas reales: KEDA. Ver la sección 18. |
+| Inbox persistente de notificaciones | **Pendiente.** Hoy los avisos son best-effort (sección 11). |

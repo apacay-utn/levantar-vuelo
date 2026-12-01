@@ -4,8 +4,7 @@
 //   node monitoring/demo-pico.mjs
 //   RATE=400 SEGUNDOS=30 node monitoring/demo-pico.mjs
 //
-// Manda los pedidos a nginx de Raft (localhost:4480), igual que un cliente
-// real. El generador es el de este archivo: el simulador de carga de antes se
+// Manda los pedidos a nginx (localhost:4480), igual que un cliente real. El generador es el de este archivo: el simulador de carga de antes se
 // sacó del repo porque el laboratorio ya genera la suya (ver Lab.Load).
 const BASE = process.env.BASE ?? 'http://localhost:4480'
 const RATE = Number(process.env.RATE ?? 800)

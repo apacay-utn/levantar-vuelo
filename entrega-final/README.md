@@ -1,8 +1,8 @@
-# Checkpoint Raft — Consenso y sitio de contingencia
+# Levantar Vuelo — Entrega final
 
-Este checkpoint parte de [checkpoint-kubernetes](../checkpoint-kubernetes/) y reemplaza la réplica hecha a mano (Horde, quórum y épocas) por **Raft**, con [`ra`](https://hex.pm/packages/ra), la librería de RabbitMQ. Cada vuelo es un grupo Raft: sus 3 miembros eligen al líder con sus votos, y una venta se confirma cuando la guardó la mayoría.
+Sistema de venta de asientos de avión, distribuido y tolerante a fallas. Cada vuelo es un grupo **Raft** con [`ra`](https://hex.pm/packages/ra), la librería de RabbitMQ: sus 3 miembros eligen al líder con sus votos, y una venta se confirma cuando la guardó la mayoría. Corre en Docker Compose o en Kubernetes, con un **sitio de contingencia**: un pod "en otro país" que recibe todos los cambios pero no vota, y que se promueve a mano si se pierde la región principal.
 
-Además agrega un **sitio de contingencia**: un pod "en otro país" que recibe todos los cambios pero no vota, y que se promueve a mano si se pierde la región principal.
+Esta carpeta reúne todo el proyecto: la aplicación, el laboratorio para romper el cluster a propósito, el monitoreo con Prometheus y Grafana, y los manifiestos de Kubernetes. Los checkpoints anteriores quedan como evidencia del progreso: [checkpoint-1](../checkpoint-1/), [checkpoint-2](../checkpoint-2/), [checkpoint-kubernetes](../checkpoint-kubernetes/) y [checkpoint-raft](../checkpoint-raft/).
 
 El porqué de cada decisión está en [docs/tradeoffs.md](docs/tradeoffs.md). El plan y lo que se verificó, en [docs/plan.md](docs/plan.md).
 
@@ -57,6 +57,24 @@ Guía, experimentos (matar al líder, cortar el enlace con contingencia, desfasa
 ```bash
 docker compose up --build       # 3 nodos + contingencia (localhost:4482) + nginx (localhost:4480) + plano de control (4481)
 ```
+
+### Monitoreo (Prometheus + Grafana)
+
+Opcional, en docker compose. Prometheus lee `/metrics` de cada nodo cada 1 s (descubiertos por el DNS de Docker) y Grafana muestra el dashboard **"Levantar Vuelo: picos de demanda"**. Va en un compose aparte que se suma al principal, así la app queda igual sin él:
+
+```bash
+docker compose -f docker-compose.yml -f monitoring/docker-compose.yml up -d
+```
+
+| Qué | Dónde | Clave |
+|---|---|---|
+| Grafana (el dashboard) | http://localhost:3000 | admin / admin |
+| Prometheus (consultas y alertas) | http://localhost:9090 | — |
+| Alertmanager (las alertas que dispararon) | http://localhost:9093 | — |
+
+Las alertas avisan cuando les toca: un nodo que no responde, la región principal con menos de 3 nodos, más del 10% de errores 5xx, un pico de más de 500 pedidos por segundo, un nodo rechazando por saturación y un vuelo con más de 100 pedidos en cola.
+
+Para verlo disparar sin esperar un pico real, `node monitoring/demo-pico.mjs` genera carga sobre un vuelo. En kind el monitoreo es solo Prometheus (sin Grafana): `sh k8s/up.sh` lo levanta en http://localhost:4182. Detalle de la decisión en [docs/tradeoffs.md, sección 21](docs/tradeoffs.md#21-monitoreo-prometheus-grafana).
 
 ### Laboratorio
 
@@ -284,6 +302,7 @@ Los tests de un solo nodo usan factor 1 (`config/config.exs`). Los multi-nodo us
 - **[docs/tradeoffs.md](docs/tradeoffs.md)**: decisiones, alternativas descartadas, tiempo y orden, y límites conocidos.
 - **[docs/plan.md](docs/plan.md)**: por qué Raft, cómo se planificó y qué se verificó.
 - **[docs/kubernetes.md](docs/kubernetes.md)**: guía de Kubernetes y experimentos, incluidos los de contingencia.
+- **[monitoring/](monitoring/)**: Prometheus, Grafana y Alertmanager para docker compose, sus alertas y la demo de pico. En kind, `k8s/monitoring/`.
 - **[docs/laboratorio.md](docs/laboratorio.md)**: el laboratorio para ver, estresar y romper el cluster; qué expone la app en `/debug` y qué encontró.
 - **[lab/README.md](lab/README.md)**: el backend del laboratorio (carga, fallas, eventos).
 - El diseño anterior (Horde, quórum y épocas) sigue documentado en [checkpoint-kubernetes](../checkpoint-kubernetes/docs/tradeoffs.md).
